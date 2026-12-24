@@ -69,8 +69,8 @@ export async function bleConnect() {
   txChar = await service.getCharacteristic(BLE_UUID.TX_CHAR);
   rxChar = await service.getCharacteristic(BLE_UUID.RX_CHAR);
 
-  await rxChar.startNotifications();
   rxChar.addEventListener('characteristicvaluechanged', _onDataReceived);
+  await rxChar.startNotifications();
 
   ninebotCrypto = new NinebotCrypto();
   isConnected   = true;
