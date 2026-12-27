@@ -104,7 +104,7 @@ async function handleConnect() {
 
     showView('view-status');
     showToast(`Verbunden: ${name}`, 'success');
-    startStatusPolling();
+    // Diagnosemodus: kein Status-Polling, damit Handshake isoliert bleibt.
   } catch (e) {
     showToast(e.message || 'Verbindung fehlgeschlagen', 'error');
   } finally {
@@ -388,12 +388,12 @@ function bindEvents() {
   el['btn-disconnect']?.addEventListener('click', handleDisconnect);
   el['btn-reconnect']?.addEventListener('click', handleConnect);
 
-  el['btn-speed-on']?.addEventListener('click', handleSpeedOn);
-  el['btn-speed-off']?.addEventListener('click', handleSpeedOff);
+  el['btn-speed-on']?.setAttribute('disabled', '');
+  el['btn-speed-off']?.setAttribute('disabled', '');
 
   el['btn-pair']?.addEventListener('click', handlePair);
-  el['btn-apply-all']?.addEventListener('click', handleApplyAll);
-  el['btn-reset-all']?.addEventListener('click', handleResetAll);
+  el['btn-apply-all']?.setAttribute('disabled', '');
+  el['btn-reset-all']?.setAttribute('disabled', '');
 
   bindSlider();
   bindNavTabs();

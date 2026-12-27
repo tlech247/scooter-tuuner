@@ -52,7 +52,7 @@ export function splitPacket(packet) {
 // ── Receive Buffer & Reassembly ──────────────────────────────
 
 let receiveBuffer = new Uint8Array(0);
-const packetHandlers = new Map(); // cmd → resolve function
+const packetHandlers = new Map(); // cmd -> { resolve, reject, timer }
 
 /**
  * Append incoming BLE chunk to the receive buffer and
@@ -127,23 +127,38 @@ export function isValidPacket(packet) {
  * @param {number} expectedCmd
  * @returns {Promise<Uint8Array>}
  */
-export function waitForResponse(expectedCmd) {
-  return new Promise((resolve) => {
-    packetHandlers.set(expectedCmd, resolve);
+export function waitForResponse(expectedCmd, timeoutMs = 0, errorMsg = 'Antwort-Timeout') {
+  if (packetHandlers.has(expectedCmd)) {
+    return Promise.reject(new Error(`Antwortempfänger für 0x${expectedCmd.toString(16)} bereits aktiv`));
+  }
+  return new Promise((resolve, reject) => {
+    const entry = { resolve, reject, timer: null };
+    packetHandlers.set(expectedCmd, entry);
+    if (timeoutMs > 0) {
+      entry.timer = setTimeout(() => {
+        if (packetHandlers.get(expectedCmd) === entry) {
+          packetHandlers.delete(expectedCmd);
+          reject(new Error(errorMsg));
+        }
+      }, timeoutMs);
+    }
   });
 }
 
 function dispatchPacket(packet) {
-  const cmd = packet[5]; // cmd is at offset 5 in the full packet
-  if (packetHandlers.has(cmd)) {
-    const resolve = packetHandlers.get(cmd);
-    packetHandlers.delete(cmd);
-    resolve(packet);
-  }
+  const cmd = packet[5];
+  const entry = packetHandlers.get(cmd);
+  if (!entry) return;
+  packetHandlers.delete(cmd);
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.resolve(packet);
 }
 
-/** Clear all pending response waiters (call on disconnect) */
 export function clearResponseWaiters() {
+  for (const entry of packetHandlers.values()) {
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.reject(new Error('Bluetooth-Verbindung beendet'));
+  }
   packetHandlers.clear();
 }
 

@@ -97,12 +97,13 @@ export function bleDisconnect() {
  * @param {boolean} encrypt   - Whether to encrypt via NinebotCrypto
  */
 export function sendPacket(packet, encrypt = false) {
+  if (!isConnected || !txChar) return Promise.reject(new Error('Bluetooth nicht verbunden'));
   let data = packet;
-  if (encrypt && ninebotCrypto && ninebotCrypto._key) {
-    data = ninebotCrypto.encrypt(packet);
-  }
-  sendQueue.push(data);
-  if (!isSending) _processQueue();
+  if (encrypt && ninebotCrypto && ninebotCrypto._key) data = ninebotCrypto.encrypt(packet);
+  return new Promise((resolve, reject) => {
+    sendQueue.push({ data, resolve, reject });
+    if (!isSending) void _processQueue();
+  });
 }
 
 /**
@@ -127,32 +128,34 @@ export function getCrypto() {
 // ── Internal Queue Processing ─────────────────────────────────
 
 async function _processQueue() {
-  if (!txChar || !isConnected) {
-    isSending = false;
-    sendQueue.length = 0;
-    return;
-  }
+  if (isSending) return;
   isSending = true;
-  while (sendQueue.length > 0) {
-    const pkt = sendQueue.shift();
-    const chunks = splitPacket(pkt);
-    for (const chunk of chunks) {
-      try {
-        await txChar.writeValue(chunk);
-      } catch (e) {
-        console.error('BLE write error:', e);
+  try {
+    while (sendQueue.length) {
+      const item = sendQueue.shift();
+      if (!txChar || !isConnected) {
+        item.reject(new Error('Bluetooth getrennt'));
+        continue;
       }
-      await _delay(TIMING.CHUNK_DELAY_MS);
+      try {
+        for (const chunk of splitPacket(item.data)) {
+          await txChar.writeValue(chunk);
+          await _delay(TIMING.CHUNK_DELAY_MS);
+        }
+        item.resolve();
+      } catch (e) {
+        item.reject(e);
+      }
+      await _delay(TIMING.QUEUE_DELAY_MS);
     }
-    await _delay(TIMING.QUEUE_DELAY_MS);
-  }
-  isSending = false;
+  } finally { isSending = false; }
 }
 
 // ── Data Reception ────────────────────────────────────────────
 
 function _onDataReceived(event) {
-  const raw  = new Uint8Array(event.target.value.buffer);
+  const value = event.target.value;
+  const raw = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
   let chunk  = raw;
 
   // Decrypt if crypto is active
@@ -186,7 +189,7 @@ function _cleanupState() {
   txChar       = null;
   rxChar       = null;
   isSending    = false;
-  sendQueue.length = 0;
+  for (const item of sendQueue.splice(0)) item.reject(new Error('Bluetooth getrennt'));
   resetReceiveBuffer();
   clearResponseWaiters();
   if (ninebotCrypto) {
